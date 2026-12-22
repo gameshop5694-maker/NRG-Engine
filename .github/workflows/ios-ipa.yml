@@ -1,0 +1,51 @@
+name: NRG Engine Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  core-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test engine core
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j
+          ctest --test-dir build --output-on-failure
+
+  ios-ipa:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure iOS project (CMake -> Xcode)
+        run: |
+          cmake -S . -B build-ios -G Xcode \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_SYSROOT=iphoneos \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
+      - name: Build unsigned .app
+        run: |
+          xcodebuild -project build-ios/NRGEngine.xcodeproj \
+            -scheme NRGEngineApp \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build-ios/DerivedData \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            build
+      - name: Package unsigned IPA
+        run: |
+          APP=$(find build-ios/DerivedData -name "NRGEngineApp.app" -type d | head -1)
+          echo "App: $APP"
+          test -n "$APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry NRG-Engine-unsigned.ipa Payload
+          ls -lh NRG-Engine-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NRG-Engine-IPA
+          path: NRG-Engine-unsigned.ipa
