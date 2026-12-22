@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NRG ENGINE — Dashboard</title>
+<style>
+:root{--bg:#080D16;--bg2:#101A2A;--panel:#0E1624;--blue:#1688FF;--neon:#00B7FF;
+--text:#EDF3FF;--muted:#8494AD;--ok:#32D49A;--err:#FF4D67;--border:#1D2B42}
+*{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,"Segoe UI",Roboto,sans-serif}
+body{background:var(--bg);color:var(--text);display:flex;min-height:100vh}
+aside{width:228px;background:var(--bg2);border-right:1px solid var(--border);
+padding:18px 12px;position:sticky;top:0;height:100vh;flex-shrink:0}
+.logo{font-size:20px;font-weight:800;letter-spacing:1px;padding:2px 10px 4px}
+.logo span{color:var(--neon)}
+.tagline{color:var(--muted);font-size:11px;padding:0 10px 18px}
+nav button{display:flex;gap:10px;align-items:center;width:100%;text-align:left;
+background:none;border:none;color:var(--muted);font-size:14px;font-weight:600;
+padding:10px;border-radius:8px;cursor:pointer}
+nav button:hover{background:var(--panel);color:var(--text)}
+nav button.active{background:linear-gradient(90deg,rgba(22,136,255,.25),transparent);
+color:var(--text);border-left:3px solid var(--blue)}
+main{flex:1;padding:22px;min-width:0}
+.topbar{display:flex;gap:12px;align-items:center;margin-bottom:20px;flex-wrap:wrap}
+.topbar h1{font-size:22px;margin-right:auto}
+.search{background:var(--panel);border:1px solid var(--border);border-radius:8px;
+color:var(--text);padding:9px 12px;width:220px}
+.btn{background:var(--blue);color:#fff;border:none;border-radius:8px;
+padding:10px 16px;font-weight:700;cursor:pointer;font-size:14px}
+.btn.ghost{background:var(--panel);border:1px solid var(--border);color:var(--text)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px}
+.card:hover{border-color:var(--blue)}
+.card h3{font-size:16px;margin-bottom:6px}
+.card p{color:var(--muted);font-size:13px;line-height:1.5}
+.badge{display:inline-block;font-size:11px;font-weight:700;padding:3px 8px;
+border-radius:20px;background:rgba(0,183,255,.15);color:var(--neon);margin:8px 4px 0 0}
+.badge.ok{background:rgba(50,212,154,.15);color:var(--ok)}
+.badge.warn{background:rgba(255,77,103,.15);color:var(--err)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-bottom:18px}
+.stat{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px}
+.stat b{font-size:26px;display:block}
+.stat span{color:var(--muted);font-size:12px}
+.view{display:none}.view.active{display:block}
+table{width:100%;border-collapse:collapse;background:var(--panel);
+border:1px solid var(--border);border-radius:12px;overflow:hidden}
+th,td{text-align:left;padding:11px 14px;font-size:13px;border-bottom:1px solid var(--border)}
+th{color:var(--muted)}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;
+align-items:center;justify-content:center;z-index:10}
+.modal.open{display:flex}
+.modal .box{background:var(--bg2);border:1px solid var(--border);border-radius:14px;
+padding:22px;width:min(420px,92vw)}
+.modal h2{margin-bottom:14px;font-size:18px}
+.modal label{display:block;color:var(--muted);font-size:12px;margin:12px 0 5px}
+.modal input,.modal select{width:100%;background:var(--panel);color:var(--text);
+border:1px solid var(--border);border-radius:8px;padding:10px}
+.modal .row{display:flex;gap:10px;margin-top:20px;justify-content:flex-end}
+.empty{color:var(--muted);padding:34px;text-align:center;border:1px dashed var(--border);border-radius:12px}
+@media(max-width:760px){aside{width:64px;padding:14px 8px}
+nav button span,.tagline,.logo small{display:none}.logo{font-size:15px}}
+</style>
+</head>
+<body>
+<aside>
+  <div class="logo">NRG <span>ENGINE</span></div>
+  <div class="tagline">One Platform. Multiple Engines.</div>
+  <nav id="nav"></nav>
+</aside>
+<main>
+  <div class="topbar">
+    <h1 id="viewTitle">Home</h1>
+    <input class="search" id="search" placeholder="Search projects, engines…">
+    <button class="btn" onclick="openModal()">+ New Project</button>
+  </div>
+  <section class="view" id="view-home">
+    <div class="stats" id="stats"></div>
+    <h2 style="margin:6px 0 12px">Recent Projects</h2>
+    <div class="grid" id="recentProjects"></div>
+    <h2 style="margin:22px 0 12px">Engines</h2>
+    <div class="grid" id="homeEngines"></div>
+  </section>
+  <section class="view" id="view-projects"><div class="grid" id="projectGrid"></div></section>
+  <section class="view" id="view-engines"><div class="grid" id="engineGrid"></div></section>
+  <section class="view" id="view-templates"><div class="grid" id="templateGrid"></div></section>
+  <section class="view" id="view-builds"><div id="buildTable"></div></section>
+  <section class="view" id="view-assets"><div class="grid" id="assetGrid"></div></section>
+  <section class="view" id="view-github">
+    <div class="card"><h3>GitHub Integration</h3>
+    <p>Connect with GitHub App / OAuth. Tokens are never stored in the frontend.
+    Repository: <b>gameshop5694-maker/NRG-Engine</b></p>
+    <span class="badge ok">Connected</span><span class="badge">Public</span></div>
+  </section>
+  <section class="view" id="view-cloud">
+    <div class="card"><h3>Cloud Build</h3>
+    <p>Builds run on GitHub Actions workers: macOS + Xcode for iOS IPA,
+    Android SDK for APK/AAB, Windows runner for EXE, Web for HTML/WASM.</p>
+    <span class="badge">macos-15</span><span class="badge">ubuntu-latest</span></div>
+  </section>
+  <section class="view" id="view-settings">
+    <div class="card"><h3>Settings</h3><p>Platform and account settings.
+    Theme: NRG Dark (#080D16 / #1688FF).</p></div>
+  </section>
+  <section class="view" id="view-docs">
+    <div class="card"><h3>Documentation</h3>
+    <p>Full specification: <b>docs/PLATFORM_SPEC.md</b> in the repository.</p></div>
+  </section>
+</main>
+
+<div class="modal" id="modal">
+  <div class="box">
+    <h2>Create New Project</h2>
+    <label>Project Name</label><input id="pName" placeholder="My Game">
+    <label>Engine</label><select id="pEngine"></select>
+    <label>Template</label><select id="pTemplate"></select>
+    <label>GitHub Repository</label><input id="pRepo" placeholder="owner/repo">
+    <div class="row">
+      <button class="btn ghost" onclick="closeModal()">Cancel</button>
+      <button class="btn" onclick="createProject()">Create</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const ENGINES=[
+ {name:"NRG Native",lang:"C++",targets:"iOS",desc:"Our own native engine — Metal editor, 2D + 3D.",status:"Active"},
+ {name:"Unity",lang:"C#",targets:"iOS · Android · Windows · WebGL",desc:"2D/3D, physics, animation, terrain, multiplayer.",status:"Adapter planned"},
+ {name:"Godot",lang:"GDScript · C# · C++",targets:"iOS · Android · Windows · Web",desc:"Open-source node-based 2D/3D engine.",status:"Adapter planned"},
+ {name:"PlayCanvas",lang:"JavaScript · TypeScript",targets:"Web + wrappers",desc:"Browser WebGL/WebGPU 3D editor.",status:"Adapter planned"},
+ {name:"Unreal Engine",lang:"C++ · Blueprint",targets:"iOS · Android · Windows",desc:"High-end 3D, Nanite, Lumen, Niagara.",status:"Adapter planned"},
+ {name:"Defold",lang:"Lua",targets:"iOS · Android · Windows · Web",desc:"Lightweight Lua engine, great for 2D.",status:"Adapter planned"},
+ {name:"Roblox",lang:"Luau",targets:"Roblox platform",desc:"Experience workflow with GitHub sync.",status:"Workflow planned"},
+];
+const TEMPLATES=["2D Platformer","2D Shooter","2D RPG","2D Top-Down","2D Puzzle",
+"FPS","Third Person Shooter","Open World","Racing","Survival","Horror","RPG","Multiplayer"];
+const ASSETS=["Characters","Weapons","Vehicles","Buildings","Environments","Maps",
+"Textures","Materials","Animations","Audio","Visual Effects","UI Elements"];
+const NAV=[["home","🏠","Home"],["projects","🎮","My Projects"],["engines","⚙️","Engine Manager"],
+["builds","🔨","Build History"],["templates","📐","Templates"],["assets","🗂️","Assets Manager"],
+["github","🐙","GitHub"],["cloud","☁️","Cloud Build"],["settings","⚙","Settings"],["docs","📖","Documentation"]];
+let projects=JSON.parse(localStorage.getItem("nrg_projects")||"null")||[
+ {name:"NRG Engine Editor",engine:"NRG Native",template:"FPS",repo:"gameshop5694-maker/NRG-Engine",status:"Building"},
+ {name:"Crossfire 2v2",engine:"PlayCanvas",template:"FPS",repo:"thiha200411-lang/crossfire-2v2",status:"Playable"},
+];
+const builds=[{project:"NRG Engine Editor",platform:"iOS IPA",status:"Running",when:"Today"},
+{project:"NRG Engine Editor",platform:"Core Tests",status:"Success",when:"Today"}];
+
+const nav=document.getElementById("nav");
+NAV.forEach(([id,icon,label])=>{
+  const b=document.createElement("button");
+  b.innerHTML=icon+" <span>"+label+"</span>";b.dataset.view=id;
+  b.onclick=()=>show(id,label);nav.appendChild(b);
+});
+function show(id,label){
+  document.querySelectorAll(".view").forEach(v=>v.classList.remove("active"));
+  document.getElementById("view-"+id).classList.add("active");
+  document.querySelectorAll("nav button").forEach(b=>
+    b.classList.toggle("active",b.dataset.view===id));
+  document.getElementById("viewTitle").textContent=label;
+}
+function projectCard(p){
+  return `<div class="card"><h3>${p.name}</h3><p>${p.repo||"Local project"}</p>
+  <span class="badge">${p.engine}</span><span class="badge">${p.template}</span>
+  <span class="badge ${p.status==="Playable"?"ok":""}">${p.status}</span></div>`;
+}
+function engineCard(e){
+  return `<div class="card"><h3>${e.name}</h3><p>${e.desc}</p>
+  <span class="badge">${e.lang}</span><span class="badge">${e.targets}</span>
+  <span class="badge ${e.status==="Active"?"ok":""}">${e.status}</span></div>`;
+}
+function render(){
+  document.getElementById("stats").innerHTML=
+    [[projects.length,"Projects"],[ENGINES.length,"Engines"],
+     [builds.length,"Builds"],[TEMPLATES.length,"Templates"]]
+    .map(([n,l])=>`<div class="stat"><b>${n}</b><span>${l}</span></div>`).join("");
+  document.getElementById("recentProjects").innerHTML=projects.map(projectCard).join("");
+  document.getElementById("projectGrid").innerHTML=projects.length
+    ?projects.map(projectCard).join(""):'<div class="empty">No projects yet</div>';
+  document.getElementById("homeEngines").innerHTML=ENGINES.map(engineCard).join("");
+  document.getElementById("engineGrid").innerHTML=ENGINES.map(engineCard).join("");
+  document.getElementById("templateGrid").innerHTML=TEMPLATES.map(t=>
+    `<div class="card"><h3>${t}</h3><p>Project template with scene, scripts and structure.</p>
+     <span class="badge">Template</span></div>`).join("");
+  document.getElementById("assetGrid").innerHTML=ASSETS.map(a=>
+    `<div class="card"><h3>${a}</h3><p>Upload, import, preview and organize.</p></div>`).join("");
+  document.getElementById("buildTable").innerHTML=
+    `<table><tr><th>Project</th><th>Platform</th><th>Status</th><th>When</th></tr>`+
+    builds.map(b=>`<tr><td>${b.project}</td><td>${b.platform}</td>
+    <td>${b.status}</td><td>${b.when}</td></tr>`).join("")+"</table>";
+  localStorage.setItem("nrg_projects",JSON.stringify(projects));
+}
+function openModal(){
+  document.getElementById("pEngine").innerHTML=
+    ENGINES.map(e=>`<option>${e.name}</option>`).join("");
+  document.getElementById("pTemplate").innerHTML=
+    TEMPLATES.map(t=>`<option>${t}</option>`).join("");
+  document.getElementById("modal").classList.add("open");
+}
+function closeModal(){document.getElementById("modal").classList.remove("open")}
+function createProject(){
+  const name=document.getElementById("pName").value.trim();
+  if(!name)return alert("Enter a project name");
+  projects.unshift({name,engine:document.getElementById("pEngine").value,
+    template:document.getElementById("pTemplate").value,
+    repo:document.getElementById("pRepo").value.trim(),status:"New"});
+  closeModal();render();show("projects","My Projects");
+}
+document.getElementById("search").addEventListener("input",e=>{
+  const q=e.target.value.toLowerCase();
+  document.getElementById("projectGrid").innerHTML=
+    projects.filter(p=>(p.name+p.engine).toLowerCase().includes(q))
+    .map(projectCard).join("")||'<div class="empty">No matches</div>';
+});
+render();show("home","Home");
+</script>
+</body>
+</html>
