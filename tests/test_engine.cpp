@@ -29,6 +29,14 @@ int main() {
     float dist = std::sqrt(w.m[12]*w.m[12] + w.m[14]*w.m[14]);
     assert(dist > 1.5f); // orbiting at radius 2.2 (rotated)
 
+    // Editor operations: remove + clear
+    nrg::EntityId moonId = moon->id;
+    assert(engine.scene().removeEntity(moonId));
+    assert(engine.scene().entities().size() == 4);
+    assert(!engine.scene().removeEntity(9999));
+    engine.scene().clear();
+    assert(engine.scene().entities().empty());
+
     std::printf("NRG Engine core tests: ALL PASS\n");
     return 0;
 }

@@ -33,6 +33,8 @@ public:
     const std::vector<Entity>& entities() const { return entities_; }
     Mat4 worldMatrix(const Entity& e) const;
     void update(float dt, float time);
+    bool removeEntity(EntityId id); // children become roots
+    void clear();
 private:
     std::vector<Entity> entities_;
     EntityId nextId_ = 1;
