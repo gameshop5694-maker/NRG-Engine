@@ -33,7 +33,7 @@ Apple Developer certificate for TestFlight/App Store.
 ## Roadmap
 
 - v0.1 ✅ Core math + scene graph + Metal renderer + IPA CI
-- v0.2 ✅ In-app Editor UI (hierarchy, inspector sliders, add/delete, play/stop, save/load scene JSON)
+- v0.2 ✅ Editor UI, Unity/Unreal-style layout (menu/toolbar, hierarchy, viewport gizmo, inspector, content browser, console, scene/game tabs, landscape)
 - v0.3 Asset loading (.glb models, textures), materials, lighting
 - v0.4 Scripting hosts: Lua first, then JavaScript; C# later
 - v0.5 Physics, audio, input system, animation

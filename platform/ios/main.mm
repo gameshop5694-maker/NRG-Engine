@@ -63,6 +63,8 @@ static std::vector<Vertex> makeQuad() {
 - (nrg::Engine*)engine;
 - (void)addCube;
 - (void)addSprite;
+- (void)addNamed:(const char*)name mesh:(int)mesh;
+- (void)duplicateSelected;
 - (void)deleteSelected;
 - (void)resetScene;
 @end
@@ -75,6 +77,7 @@ static std::vector<Vertex> makeQuad() {
     id<MTLDepthStencilState> _depthOff;
     id<MTLBuffer> _cubeBuffer;
     id<MTLBuffer> _quadBuffer;
+    id<MTLBuffer> _axisBuffer;
     nrg::Engine _engine;
     double _lastTime;
     int _counter;
@@ -95,6 +98,33 @@ static std::vector<Vertex> makeQuad() {
     e.transform.position = {-0.4f + (_counter % 4) * 0.25f, -0.6f, 0};
     e.transform.scale = {0.22f, 0.22f, 1};
     e.color = {0.95f, 0.8f, 0.2f, 1};
+    _selectedId = e.id;
+}
+- (void)addNamed:(const char*)name mesh:(int)mesh {
+    _counter++;
+    auto& e = _engine.scene().createEntity(
+        std::string(name) + " " + std::to_string(_counter));
+    e.mesh = (nrg::MeshType)mesh;
+    e.transform.position = {-1.0f + (_counter % 4) * 0.8f, 0.4f, 0};
+    if (mesh == 2) { // Plane
+        e.transform.rotationEuler = {-1.5708f, 0, 0};
+        e.transform.scale = {3, 3, 1};
+        e.transform.position.y = -0.8f;
+    }
+    e.color = {0.7f, 0.7f, 0.75f, 1};
+    _selectedId = e.id;
+}
+- (void)duplicateSelected {
+    nrg::Entity* src = _engine.scene().find(_selectedId);
+    if (!src) return;
+    nrg::Entity copy = *src;
+    copy.onUpdate = nullptr;
+    auto& e = _engine.scene().createEntity(copy.name + " Copy");
+    e.parent = copy.parent;
+    e.transform = copy.transform;
+    e.transform.position.x += 0.6f;
+    e.mesh = copy.mesh;
+    e.color = copy.color;
     _selectedId = e.id;
 }
 - (void)deleteSelected {
@@ -147,6 +177,10 @@ static std::vector<Vertex> makeQuad() {
     _quadBuffer = [_device newBufferWithBytes:quad.data()
                                        length:quad.size()*sizeof(Vertex)
                                       options:MTLResourceStorageModeShared];
+    Vertex axis[6] = {{{0,0,0},1},{{1,0,0},1},{{0,0,0},1},
+                      {{0,1,0},1},{{0,0,0},1},{{0,0,1},1}};
+    _axisBuffer = [_device newBufferWithBytes:axis length:sizeof(axis)
+                                      options:MTLResourceStorageModeShared];
     _lastTime = CACurrentMediaTime();
     return self;
 }
@@ -194,55 +228,89 @@ static std::vector<Vertex> makeQuad() {
         [enc drawPrimitives:MTLPrimitiveTypeTriangle
                 vertexStart:0 vertexCount:count];
     }
+    // Transform gizmo on selected entity (edit mode)
+    if (!_playing && _selectedId) {
+        const nrg::Entity* sel = _engine.scene().find(_selectedId);
+        if (sel && sel->mesh != nrg::MeshType::Sprite2D) {
+            nrg::Mat4 world = _engine.scene().worldMatrix(*sel);
+            nrg::Mat4 mvp = proj * viewM * world *
+                            nrg::Mat4::scaling({1.4f, 1.4f, 1.4f});
+            const float axisColors[3][3] = {{1,0.2f,0.2f},{0.2f,1,0.2f},
+                                            {0.3f,0.5f,1}};
+            [enc setDepthStencilState:_depthOff];
+            [enc setVertexBuffer:_axisBuffer offset:0 atIndex:0];
+            for (int a = 0; a < 3; a++) {
+                Uniforms u;
+                for (int i = 0; i < 16; ++i) u.mvp[i] = mvp.m[i];
+                u.color[0]=axisColors[a][0]; u.color[1]=axisColors[a][1];
+                u.color[2]=axisColors[a][2]; u.color[3]=1;
+                [enc setVertexBytes:&u length:sizeof(u) atIndex:1];
+                [enc drawPrimitives:MTLPrimitiveTypeLine
+                        vertexStart:a*2 vertexCount:2];
+            }
+        }
+    }
     [enc endEncoding];
     [cmd presentDrawable:view.currentDrawable];
     [cmd commit];
 }
 @end
 
-// ---------------- Editor UI ----------------
+// ---------------- Editor UI (Unity/Unreal-style layout) ----------------
 @interface NRGViewController : UIViewController
 @end
 
 @implementation NRGViewController {
     NRGRenderer* _renderer;
     CGPoint _lastTouch;
+    UIView* _topBar;
+    UIView* _leftPanel;
+    UIView* _rightPanel;
+    UIView* _bottomPanel;
     UIScrollView* _hierarchy;
     UILabel* _inspectorTitle;
-    UILabel* _status;
+    UILabel* _console;
     UIButton* _playButton;
+    UIButton* _gameTabButton;
     NSMutableArray<UISlider*>* _sliders;
+    NSMutableArray<UIButton*>* _toolButtons;
+    BOOL _gameMode;
 }
 
 - (UIButton*)makeButton:(NSString*)title frame:(CGRect)f action:(SEL)a {
     UIButton* b = [UIButton buttonWithType:UIButtonTypeSystem];
     b.frame = f;
     [b setTitle:title forState:UIControlStateNormal];
-    [b setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    b.titleLabel.font = [UIFont boldSystemFontOfSize:13];
-    b.backgroundColor = [UIColor colorWithWhite:0.22 alpha:0.92];
-    b.layer.cornerRadius = 8;
+    [b setTitleColor:[UIColor colorWithWhite:0.92 alpha:1]
+            forState:UIControlStateNormal];
+    b.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+    b.backgroundColor = [UIColor colorWithWhite:0.23 alpha:1];
+    b.layer.cornerRadius = 5;
+    b.layer.borderWidth = 0.5;
+    b.layer.borderColor = [UIColor colorWithWhite:0.38 alpha:1].CGColor;
     [b addTarget:self action:a forControlEvents:UIControlEventTouchUpInside];
     return b;
 }
 - (UILabel*)makeLabel:(NSString*)text frame:(CGRect)f size:(CGFloat)s {
     UILabel* l = [[UILabel alloc] initWithFrame:f];
     l.text = text;
-    l.textColor = UIColor.whiteColor;
-    l.font = [UIFont boldSystemFontOfSize:s];
+    l.textColor = [UIColor colorWithWhite:0.92 alpha:1];
+    l.font = [UIFont systemFontOfSize:s weight:UIFontWeightSemibold];
     return l;
 }
-- (UIView*)panel:(CGRect)f {
-    UIView* v = [[UIView alloc] initWithFrame:f];
-    v.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.82];
-    v.layer.cornerRadius = 12;
+- (UIView*)panel {
+    UIView* v = [[UIView alloc] initWithFrame:CGRectZero];
+    v.backgroundColor = [UIColor colorWithRed:0.13 green:0.13 blue:0.15 alpha:0.96];
+    v.layer.borderWidth = 0.5;
+    v.layer.borderColor = [UIColor colorWithWhite:0.32 alpha:1].CGColor;
     return v;
+}
+- (void)log:(NSString*)msg {
+    _console.text = [NSString stringWithFormat:@"Console  ›  %@", msg];
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    CGFloat W = self.view.bounds.size.width;
-    CGFloat H = self.view.bounds.size.height;
     MTKView* view = [[MTKView alloc] initWithFrame:self.view.bounds
                                             device:MTLCreateSystemDefaultDevice()];
     view.autoresizingMask = UIViewAutoresizingFlexibleWidth |
@@ -253,89 +321,165 @@ static std::vector<Vertex> makeQuad() {
     view.delegate = _renderer;
     [self.view addSubview:view];
 
-    // Top toolbar
-    UIView* top = [self panel:CGRectMake(8, 48, W - 16, 86)];
-    top.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    [top addSubview:[self makeLabel:@"NRG ENGINE  Editor v0.2"
-                              frame:CGRectMake(12, 6, 240, 24) size:16]];
-    _status = [self makeLabel:@"EDIT MODE - drag scene to orbit camera"
-                        frame:CGRectMake(12, 30, W - 40, 18) size:11];
-    _status.textColor = UIColor.lightGrayColor;
-    [top addSubview:_status];
-    CGFloat bw = (W - 16 - 60) / 5.0;
-    _playButton = [self makeButton:@"▶ Play"
-                             frame:CGRectMake(12, 50, bw, 30)
+    // ===== Top: menu bar + toolbar (Unity/Unreal style) =====
+    _topBar = [self panel];
+    NSArray<NSString*>* menus = @[@"File", @"Edit", @"GameObject",
+                                  @"Component", @"Window", @"Help"];
+    for (int i = 0; i < (int)menus.count; i++) {
+        UIButton* m = [self makeButton:menus[i]
+                                 frame:CGRectMake(8 + i * 86, 4, 82, 22)
+                                action:@selector(menuTapped:)];
+        m.backgroundColor = UIColor.clearColor;
+        m.layer.borderWidth = 0;
+        m.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+        [_topBar addSubview:m];
+    }
+    UILabel* title = [self makeLabel:@"NRG ENGINE"
+                               frame:CGRectMake(560, 4, 140, 22) size:13];
+    title.textColor = [UIColor colorWithRed:0.35 green:0.75 blue:1 alpha:1];
+    title.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
+    [_topBar addSubview:title];
+
+    _playButton = [self makeButton:@"▶"
+                             frame:CGRectMake(8, 30, 44, 30)
                             action:@selector(togglePlay)];
-    [top addSubview:_playButton];
-    [top addSubview:[self makeButton:@"+ Cube"
-                               frame:CGRectMake(16 + bw, 50, bw, 30)
-                              action:@selector(addCube)]];
-    [top addSubview:[self makeButton:@"+ 2D"
-                               frame:CGRectMake(20 + bw*2, 50, bw, 30)
-                              action:@selector(addSprite)]];
-    [top addSubview:[self makeButton:@"Save"
-                               frame:CGRectMake(24 + bw*3, 50, bw, 30)
-                              action:@selector(saveScene)]];
-    [top addSubview:[self makeButton:@"Load"
-                               frame:CGRectMake(28 + bw*4, 50, bw, 30)
-                              action:@selector(loadScene)]];
-    [self.view addSubview:top];
+    _playButton.backgroundColor = [UIColor colorWithRed:0.1 green:0.45
+                                                   blue:0.2 alpha:1];
+    [_topBar addSubview:_playButton];
+    NSArray<NSString*>* tools = @[@"✥ Move", @"⟳ Rotate", @"⤢ Scale"];
+    _toolButtons = [NSMutableArray array];
+    for (int i = 0; i < 3; i++) {
+        UIButton* t = [self makeButton:tools[i]
+                                 frame:CGRectMake(60 + i * 92, 30, 88, 30)
+                                action:@selector(toolTapped:)];
+        t.tag = i;
+        [_topBar addSubview:t];
+        [_toolButtons addObject:t];
+    }
+    [_topBar addSubview:[self makeButton:@"Save Scene"
+                                   frame:CGRectMake(344, 30, 96, 30)
+                                  action:@selector(saveScene)]];
+    [_topBar addSubview:[self makeButton:@"Load Scene"
+                                   frame:CGRectMake(446, 30, 96, 30)
+                                  action:@selector(loadScene)]];
+    _gameTabButton = [self makeButton:@"Scene | Game"
+                                frame:CGRectMake(550, 30, 110, 30)
+                               action:@selector(toggleGameTab)];
+    _gameTabButton.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
+    [_topBar addSubview:_gameTabButton];
+    [self.view addSubview:_topBar];
+    [self selectTool:0];
 
-    // Hierarchy (left)
-    UIView* hierPanel = [self panel:CGRectMake(8, 142, 138, 218)];
-    [hierPanel addSubview:[self makeLabel:@"Hierarchy"
-                                    frame:CGRectMake(10, 6, 120, 20) size:13]];
-    _hierarchy = [[UIScrollView alloc] initWithFrame:CGRectMake(4, 30, 130, 182)];
-    [hierPanel addSubview:_hierarchy];
-    [self.view addSubview:hierPanel];
+    // ===== Left: Hierarchy =====
+    _leftPanel = [self panel];
+    [_leftPanel addSubview:[self makeLabel:@"▾ Hierarchy"
+                                     frame:CGRectMake(10, 6, 150, 20) size:13]];
+    [_leftPanel addSubview:[self makeLabel:@"SampleScene"
+                                     frame:CGRectMake(10, 26, 150, 16) size:11]];
+    _hierarchy = [[UIScrollView alloc] initWithFrame:CGRectZero];
+    [_leftPanel addSubview:_hierarchy];
+    [self.view addSubview:_leftPanel];
 
-    // Inspector (bottom)
-    UIView* insp = [self panel:CGRectMake(8, H - 272, W - 16, 264)];
-    insp.autoresizingMask = UIViewAutoresizingFlexibleWidth |
-                            UIViewAutoresizingFlexibleTopMargin;
+    // ===== Right: Inspector =====
+    _rightPanel = [self panel];
     _inspectorTitle = [self makeLabel:@"Inspector"
-                                frame:CGRectMake(12, 6, W - 140, 24) size:15];
-    [insp addSubview:_inspectorTitle];
-    [insp addSubview:[self makeButton:@"Delete"
-                                frame:CGRectMake(W - 116, 6, 84, 28)
-                               action:@selector(deleteSelected)]];
-    NSArray<NSString*>* names = @[@"Pos X", @"Pos Y", @"Pos Z", @"Rot Y", @"Scale"];
+                                frame:CGRectMake(10, 6, 220, 22) size:13];
+    [_rightPanel addSubview:_inspectorTitle];
+    [_rightPanel addSubview:[self makeLabel:@"▾ Transform"
+                                      frame:CGRectMake(10, 32, 200, 18) size:12]];
+    NSArray<NSString*>* names = @[@"Position X", @"Position Y", @"Position Z",
+                                  @"Rotation Y", @"Scale"];
     float mins[5] = {-3, -2, -3, 0, 0.1f};
     float maxs[5] = {3, 3, 3, 6.283f, 2.5f};
     _sliders = [NSMutableArray array];
     for (int i = 0; i < 5; i++) {
-        CGFloat y = 42 + i * 34;
-        [insp addSubview:[self makeLabel:names[i]
-                                   frame:CGRectMake(12, y, 56, 24) size:12]];
-        UISlider* s = [[UISlider alloc]
-            initWithFrame:CGRectMake(72, y, W - 104, 24)];
+        CGFloat y = 54 + i * 30;
+        [_rightPanel addSubview:[self makeLabel:names[i]
+                                          frame:CGRectMake(10, y, 76, 22)
+                                           size:11]];
+        UISlider* s = [[UISlider alloc] initWithFrame:CGRectMake(90, y, 140, 22)];
         s.minimumValue = mins[i]; s.maximumValue = maxs[i]; s.tag = i;
-        s.autoresizingMask = UIViewAutoresizingFlexibleWidth;
         [s addTarget:self action:@selector(sliderChanged:)
             forControlEvents:UIControlEventValueChanged];
-        [insp addSubview:s];
+        [_rightPanel addSubview:s];
         [_sliders addObject:s];
     }
-    // Color row + reset
+    [_rightPanel addSubview:[self makeLabel:@"▾ Material"
+                                      frame:CGRectMake(10, 208, 200, 18) size:12]];
     NSArray<UIColor*>* colors = @[UIColor.systemRedColor, UIColor.systemGreenColor,
                                   UIColor.systemBlueColor, UIColor.systemOrangeColor,
                                   UIColor.systemPurpleColor, UIColor.whiteColor];
     for (int i = 0; i < 6; i++) {
         UIButton* b = [UIButton buttonWithType:UIButtonTypeSystem];
-        b.frame = CGRectMake(12 + i * 44, 216, 36, 32);
+        b.frame = CGRectMake(10 + i * 38, 230, 32, 28);
         b.backgroundColor = colors[i];
-        b.layer.cornerRadius = 8; b.tag = i;
+        b.layer.cornerRadius = 5; b.tag = i;
         [b addTarget:self action:@selector(colorTapped:)
             forControlEvents:UIControlEventTouchUpInside];
-        [insp addSubview:b];
+        [_rightPanel addSubview:b];
     }
-    [insp addSubview:[self makeButton:@"Reset Scene"
-                                frame:CGRectMake(W - 136, 216, 104, 32)
-                               action:@selector(resetScene)]];
-    [self.view addSubview:insp];
+    [_rightPanel addSubview:[self makeButton:@"Duplicate"
+                                       frame:CGRectMake(10, 266, 104, 30)
+                                      action:@selector(duplicateSelected)]];
+    [_rightPanel addSubview:[self makeButton:@"Delete"
+                                       frame:CGRectMake(122, 266, 104, 30)
+                                      action:@selector(deleteSelected)]];
+    [self.view addSubview:_rightPanel];
+
+    // ===== Bottom: Content Browser + Console =====
+    _bottomPanel = [self panel];
+    [_bottomPanel addSubview:[self makeLabel:@"Content Browser"
+                                       frame:CGRectMake(10, 4, 160, 18) size:12]];
+    NSArray<NSString*>* assets = @[@"🧊 Cube", @"🟦 Sprite 2D", @"⬜ Plane",
+                                   @"💡 Light", @"🎥 Camera", @"◯ Empty"];
+    for (int i = 0; i < (int)assets.count; i++) {
+        UIButton* b = [self makeButton:assets[i]
+                                 frame:CGRectMake(10 + i * 104, 24, 100, 34)
+                                action:@selector(assetTapped:)];
+        b.tag = i;
+        [_bottomPanel addSubview:b];
+    }
+    _console = [self makeLabel:@"Console  ›  NRG Engine ready"
+                         frame:CGRectMake(10, 62, 700, 16) size:11];
+    _console.textColor = [UIColor colorWithWhite:0.65 alpha:1];
+    _console.font = [UIFont monospacedSystemFontOfSize:11
+                                                weight:UIFontWeightRegular];
+    [_bottomPanel addSubview:_console];
+    [self.view addSubview:_bottomPanel];
 
     [self refreshHierarchy];
     [self refreshInspector];
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    CGFloat W = self.view.bounds.size.width;
+    CGFloat H = self.view.bounds.size.height;
+    BOOL landscape = W > H;
+    _topBar.frame = CGRectMake(0, 0, W, 66);
+    if (_gameMode) {
+        _leftPanel.hidden = YES; _rightPanel.hidden = YES;
+        _bottomPanel.hidden = YES;
+        return;
+    }
+    _leftPanel.hidden = NO; _rightPanel.hidden = NO; _bottomPanel.hidden = NO;
+    if (landscape) {
+        _leftPanel.frame = CGRectMake(0, 66, 178, H - 66 - 84);
+        _rightPanel.frame = CGRectMake(W - 244, 66, 244, H - 66 - 84);
+        _bottomPanel.frame = CGRectMake(0, H - 84, W, 84);
+    } else {
+        _leftPanel.frame = CGRectMake(0, 66, 150, 240);
+        _rightPanel.frame = CGRectMake(0, H - 388, W, 304);
+        _bottomPanel.frame = CGRectMake(0, H - 84, W, 84);
+    }
+    _hierarchy.frame = CGRectMake(4, 46,
+                                  _leftPanel.bounds.size.width - 8,
+                                  _leftPanel.bounds.size.height - 50);
+    for (UISlider* s in _sliders) {
+        CGRect f = s.frame;
+        f.size.width = _rightPanel.bounds.size.width - 104;
+        s.frame = f;
+    }
 }
 
 - (nrg::Entity*)selected {
@@ -346,31 +490,32 @@ static std::vector<Vertex> makeQuad() {
     CGFloat y = 0;
     for (const auto& e : _renderer.engine->scene().entities()) {
         UIButton* b = [UIButton buttonWithType:UIButtonTypeSystem];
-        b.frame = CGRectMake(2, y, 126, 30);
+        b.frame = CGRectMake(2, y, 166, 27);
         b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-        [b setTitle:[NSString stringWithFormat:@"  %s", e.name.c_str()]
+        NSString* icon = e.mesh == nrg::MeshType::Cube ? @"🧊"
+                       : e.mesh == nrg::MeshType::Sprite2D ? @"🟦"
+                       : e.mesh == nrg::MeshType::Quad3D ? @"⬜" : @"◯";
+        [b setTitle:[NSString stringWithFormat:@" %@ %s", icon, e.name.c_str()]
            forState:UIControlStateNormal];
-        [b setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+        [b setTitleColor:[UIColor colorWithWhite:0.92 alpha:1]
+                forState:UIControlStateNormal];
         b.titleLabel.font = [UIFont systemFontOfSize:12];
         b.backgroundColor = (e.id == _renderer.selectedId)
-            ? [UIColor colorWithRed:0.15 green:0.4 blue:0.85 alpha:0.95]
-            : [UIColor colorWithWhite:0.2 alpha:0.85];
-        b.layer.cornerRadius = 6;
+            ? [UIColor colorWithRed:0.16 green:0.38 blue:0.72 alpha:1]
+            : UIColor.clearColor;
+        b.layer.cornerRadius = 4;
         b.tag = (NSInteger)e.id;
         [b addTarget:self action:@selector(hierarchyTapped:)
             forControlEvents:UIControlEventTouchUpInside];
         [_hierarchy addSubview:b];
-        y += 34;
+        y += 29;
     }
-    _hierarchy.contentSize = CGSizeMake(130, y);
+    _hierarchy.contentSize = CGSizeMake(170, y);
 }
 - (void)refreshInspector {
     nrg::Entity* e = [self selected];
-    if (!e) {
-        _inspectorTitle.text = @"Inspector - nothing selected";
-        return;
-    }
-    _inspectorTitle.text = [NSString stringWithFormat:@"Inspector - %s",
+    if (!e) { _inspectorTitle.text = @"Inspector"; return; }
+    _inspectorTitle.text = [NSString stringWithFormat:@"Inspector — %s",
                             e->name.c_str()];
     _sliders[0].value = e->transform.position.x;
     _sliders[1].value = e->transform.position.y;
@@ -378,10 +523,27 @@ static std::vector<Vertex> makeQuad() {
     _sliders[3].value = e->transform.rotationEuler.y;
     _sliders[4].value = e->transform.scale.x;
 }
+- (void)selectTool:(NSInteger)idx {
+    for (UIButton* t in _toolButtons)
+        t.backgroundColor = (t.tag == idx)
+            ? [UIColor colorWithRed:0.16 green:0.38 blue:0.72 alpha:1]
+            : [UIColor colorWithWhite:0.23 alpha:1];
+}
+- (void)toolTapped:(UIButton*)b {
+    [self selectTool:b.tag];
+    [self log:[NSString stringWithFormat:@"Tool: %@",
+               [b titleForState:UIControlStateNormal]]];
+}
+- (void)menuTapped:(UIButton*)b {
+    [self log:[NSString stringWithFormat:@"%@ menu (coming soon)",
+               [b titleForState:UIControlStateNormal]]];
+}
 - (void)hierarchyTapped:(UIButton*)b {
     _renderer.selectedId = (uint32_t)b.tag;
     [self refreshHierarchy];
     [self refreshInspector];
+    nrg::Entity* e = [self selected];
+    if (e) [self log:[NSString stringWithFormat:@"Selected %s", e->name.c_str()]];
 }
 - (void)sliderChanged:(UISlider*)s {
     nrg::Entity* e = [self selected];
@@ -410,29 +572,73 @@ static std::vector<Vertex> makeQuad() {
 }
 - (void)togglePlay {
     _renderer.playing = !_renderer.playing;
-    [_playButton setTitle:_renderer.playing ? @"■ Stop" : @"▶ Play"
+    [_playButton setTitle:_renderer.playing ? @"■" : @"▶"
                  forState:UIControlStateNormal];
-    _status.text = _renderer.playing
-        ? @"PLAY MODE - behaviours running"
-        : @"EDIT MODE - drag scene to orbit camera";
+    [self log:_renderer.playing ? @"Play mode — behaviours running"
+                                : @"Edit mode"];
     if (!_renderer.playing) [self refreshInspector];
 }
-- (void)addCube {
-    [_renderer addCube];
-    [self refreshHierarchy]; [self refreshInspector];
+- (void)toggleGameTab {
+    _gameMode = !_gameMode;
+    if (_gameMode && !_renderer.playing) [self togglePlay];
+    if (!_gameMode && _renderer.playing) [self togglePlay];
+    [_gameTabButton setTitle:_gameMode ? @"Game — tap for Scene"
+                                       : @"Scene | Game"
+                    forState:UIControlStateNormal];
+    [self.view setNeedsLayout];
 }
-- (void)addSprite {
-    [_renderer addSprite];
-    [self refreshHierarchy]; [self refreshInspector];
+- (void)assetTapped:(UIButton*)b {
+    switch (b.tag) {
+        case 0: [_renderer addCube]; break;
+        case 1: [_renderer addSprite]; break;
+        case 2: [_renderer addNamed:"Plane" mesh:2]; break;
+        case 3: [_renderer addNamed:"Light" mesh:0]; break;
+        case 4: [_renderer addNamed:"Camera" mesh:0]; break;
+        default: [_renderer addNamed:"Empty" mesh:0]; break;
+    }
+    [self refreshHierarchy];
+    [self refreshInspector];
+    nrg::Entity* e = [self selected];
+    if (e) [self log:[NSString stringWithFormat:@"Added %s", e->name.c_str()]];
+}
+- (void)duplicateSelected {
+    [_renderer duplicateSelected];
+    [self refreshHierarchy];
+    [self refreshInspector];
+    [self log:@"Duplicated"];
+}
+- (void)addNamed:(const char*)name mesh:(int)mesh {
+    _counter++;
+    auto& e = _engine.scene().createEntity(
+        std::string(name) + " " + std::to_string(_counter));
+    e.mesh = (nrg::MeshType)mesh;
+    e.transform.position = {-1.0f + (_counter % 4) * 0.8f, 0.4f, 0};
+    if (mesh == 2) { // Plane
+        e.transform.rotationEuler = {-1.5708f, 0, 0};
+        e.transform.scale = {3, 3, 1};
+        e.transform.position.y = -0.8f;
+    }
+    e.color = {0.7f, 0.7f, 0.75f, 1};
+    _selectedId = e.id;
+}
+- (void)duplicateSelected {
+    nrg::Entity* src = _engine.scene().find(_selectedId);
+    if (!src) return;
+    nrg::Entity copy = *src;
+    copy.onUpdate = nullptr;
+    auto& e = _engine.scene().createEntity(copy.name + " Copy");
+    e.parent = copy.parent;
+    e.transform = copy.transform;
+    e.transform.position.x += 0.6f;
+    e.mesh = copy.mesh;
+    e.color = copy.color;
+    _selectedId = e.id;
 }
 - (void)deleteSelected {
     [_renderer deleteSelected];
-    [self refreshHierarchy]; [self refreshInspector];
-}
-- (void)resetScene {
-    [_renderer resetScene];
-    [self refreshHierarchy]; [self refreshInspector];
-    _status.text = @"Scene reset";
+    [self refreshHierarchy];
+    [self refreshInspector];
+    [self log:@"Deleted"];
 }
 - (NSString*)scenePath {
     NSString* docs = NSSearchPathForDirectoriesInDomains(
@@ -457,13 +663,13 @@ static std::vector<Vertex> makeQuad() {
     }
     NSData* data = [NSJSONSerialization dataWithJSONObject:arr options:0 error:nil];
     BOOL ok = [data writeToFile:[self scenePath] atomically:YES];
-    _status.text = ok ? @"Scene saved" : @"Save failed";
+    [self log:ok ? @"Scene saved" : @"Save failed"];
 }
 - (void)loadScene {
     NSData* data = [NSData dataWithContentsOfFile:[self scenePath]];
-    if (!data) { _status.text = @"No saved scene"; return; }
+    if (!data) { [self log:@"No saved scene"]; return; }
     NSArray* arr = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-    if (![arr isKindOfClass:[NSArray class]]) { _status.text = @"Load failed"; return; }
+    if (![arr isKindOfClass:[NSArray class]]) { [self log:@"Load failed"]; return; }
     auto& scene = _renderer.engine->scene();
     scene.clear();
     NSMutableDictionary* idMap = [NSMutableDictionary dictionary];
@@ -491,8 +697,9 @@ static std::vector<Vertex> makeQuad() {
     }
     _renderer.selectedId = scene.entities().empty()
         ? 0 : scene.entities().front().id;
-    [self refreshHierarchy]; [self refreshInspector];
-    _status.text = @"Scene loaded";
+    [self refreshHierarchy];
+    [self refreshInspector];
+    [self log:@"Scene loaded"];
 }
 - (void)touchesBegan:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
     _lastTouch = [touches.anyObject locationInView:self.view];
